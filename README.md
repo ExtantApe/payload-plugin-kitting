@@ -62,13 +62,17 @@ It doesn't do purchase orders, costs or prices yet.
 
 **On its own:** Kitting needs only Payload. It adds its own collections and admin pages, and with nothing else installed it's a supply tracker, a recipe builder and, if you switch it on, an order packer. The low-stock email goes out through your site's email adapter.
 
+**Needs:** Payload `^3.80.0`, `@payloadcms/next` `^3.80.0` and React `>=19` as peer dependencies. No other EXTANT APE plugin is required.
+
 **Works with:**
 - **Restock:** drafts purchase orders from `restockNeeds`, and its arrived deliveries show on Today through `config.custom.restock`. Neither imports the other. See [What to buy (for Restock)](#what-to-buy-for-restock).
 - **Shipping:** pass Shipping's `quote` as it is: `shipping: { provider: ratesFromShipping({ quote, from }) }`. Kitting doesn't import Shipping; the adapter only matches the shape of its function. Box suggestions then use Shipping's rates, with its go-ahead hook in front of every quote. Any other provider with Kitting's `quoteRates` shape works too. See [Box suggestions](#box-suggestions).
 - **Sample Kits:** passes Kitting's own functions in through its `adapters.kitting`, and turns each built unit into a kit with `units.onBuild`.
 - **Scan** (designed, not built): the packing station in [docs/station-design.md](docs/station-design.md) takes Scan's camera button as an optional adapter. A USB scanner works today, since it types.
-- **Labels** (designed, not built): Labels plans ready-made labels for built units, lots and shelves, offered through `config.custom.labels.providers`.
+- **Labels:** Labels 0.1 is out, and its ready-made labels for built units, lots and shelves are planned for its 0.3, offered through `config.custom.labels.providers`.
 - **Payload's ecommerce plugin:** see [With Payload's ecommerce plugin](#with-payloads-ecommerce-plugin).
+
+**Color Theory:** no direct link. Its admin screens use Payload's `--theme-*` colors, so they follow Color Theory's admin colors when its `applyToAdmin` option is on.
 
 **Family:** Kitting sits in the Fulfillment family, with Restock, Sample Kits, Shipping, Scan, Labels, Wizards, Custody and Sequences, though the families are a working draft and Fulfillment is due to be split into different groups.
 
