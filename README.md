@@ -269,6 +269,8 @@ Movements can't be edited or deleted whatever `access` says. A trusted cleanup s
 
 Kitting's own nested writes each run on a request of their own: a copy of yours with the same user, locale and transaction, and its own `context`. Your `req.context` is never changed, and documents saved in parallel on one request, as in a bulk update, can't see or undo each other's internal writes.
 
+If your `beforeChange` hook rebuilds a supply's `data` and drops Kitting's symbol, the opening stock movement loses its lot number and expiry date. Change `data` in place, or build the new object with a spread (`{ ...data, ... }`), which keeps the symbol.
+
 ## Limits
 
 - Alerts are only as exact as your database's transactions. On MongoDB they need a replica set, which Atlas always has. Without transactions, two saves at the same moment could both read the same stock.
