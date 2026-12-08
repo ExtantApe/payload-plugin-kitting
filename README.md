@@ -267,6 +267,8 @@ With `scopeField`, a recipe key needs its site: `{ key, scope }`. `{ id }` works
 
 Movements can't be edited or deleted whatever `access` says. A trusted cleanup script, such as one that removes a whole site, can delete them by passing `context: { kittingAllowDelete: true }`. The same flag lets it delete a supply that has history.
 
+Kitting's own nested writes each run on a request of their own: a copy of yours with the same user, locale and transaction, and its own `context`. Your `req.context` is never changed, and documents saved in parallel on one request, as in a bulk update, can't see or undo each other's internal writes.
+
 ## Limits
 
 - Alerts are only as exact as your database's transactions. On MongoDB they need a replica set, which Atlas always has. Without transactions, two saves at the same moment could both read the same stock.

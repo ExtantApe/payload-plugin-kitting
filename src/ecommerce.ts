@@ -93,7 +93,7 @@ export async function syncAvailability(payload: Payload, options: { req?: Req } 
         ready.set(recipe, (await payload.count({ collection: o.units as CollectionSlug, where: { and: [{ recipe: { equals: recipe } }, { status: { equals: 'ready' } }] }, overrideAccess: true, req })).totalDocs)
       const n = ready.get(recipe)!
       if (d.kittingReady === n && (!hasInventory || d.inventory === n)) continue
-      await asInternal(req, {}, () => payload.update({ collection: slug as CollectionSlug, id: d.id as ID, data: { kittingReady: n, ...(hasInventory ? { inventory: n } : {}) } as never, ...sys, req }))
+      await asInternal(req, {}, (req) => payload.update({ collection: slug as CollectionSlug, id: d.id as ID, data: { kittingReady: n, ...(hasInventory ? { inventory: n } : {}) } as never, ...sys, req }))
       updated++
     }
   }

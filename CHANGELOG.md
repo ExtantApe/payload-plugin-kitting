@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Give internal calls their own request context.** Kitting marks the writes it makes itself (the item's on hand, lots, units, build requests and recipe states) so its own checks let them through. It used to set that mark on the request it was given and put it back afterwards. Payload runs a bulk operation's documents in parallel on one request, so one document could see another's mark, or clear it while the other was still writing, and that write was then treated as a person's, so it was refused or its stock change dropped. Each internal write now runs on its own copy of the request, with the same user, locale and transaction, and the caller's `req.context` is never changed. A new supply's opening lot number and use-by date now travel with the supply's own save, so two supplies created at once on one request each get their own lot. Tested: 107 tests pass (4 new), and each new test fails on 0.3.2. They hold one write open at a gate while another runs on the same request, and check that each write still runs as the plugin's, the held one keeps its mark, the caller's `context` is unchanged afterwards, each new supply keeps its own opening lot, and the lot fields aren't stored. Not tested: a real bulk update from the admin, PostgreSQL or SQLite, or parallel writes inside one MongoDB transaction (MongoDB refuses parallel work on one session, so the parallel tests run with transactions off).
+
 ## 0.3.2 (2026-11-29)
 
 **This is not a security release. Hosts don't need to change anything.**

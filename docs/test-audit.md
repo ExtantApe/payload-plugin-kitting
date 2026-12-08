@@ -2,6 +2,15 @@
 
 Each audit maps what the plugin promises (README, docs/decisions.md) to the tests that prove it, then lists the gaps added and the gaps skipped, with the reason.
 
+## 2026-12-08, internal writes on their own request (K892)
+
+Suite: 103 tests before, 107 after (`npx vitest run`).
+
+- **Promise:** the plugin's own writes pass its checks, and nothing else does; the caller's `req.context` is left as it was.
+- **Gap found:** the internal mark was set on the caller's request and put back in `finally`, with no test of two writes sharing a request. The opening lot also went from `beforeChange` to `afterChange` through the shared `req.context`.
+- **Added:** `test/child-req.test.ts`. Two unit tests of `asInternal` (a held call keeps its mark while a sibling runs; the caller's user, transaction and context object are kept). Two tests against an in-memory MongoDB with transactions off, gating items' `beforeChange`: two movements on one request, where the first finishes while the second is held, both update their item as the plugin and the caller never sees the mark; two supplies created at once on one request each get their own opening lot, and the lot fields aren't stored. All four fail on 0.3.2; with only the visibility checks removed, the movement test still fails there (the held item's on hand stays 0).
+- **Skipped:** a real admin bulk update (the gate reproduces its parallel documents on one request), PostgreSQL and SQLite, and parallel writes inside one MongoDB transaction, which MongoDB refuses.
+
 ## 2026-11-26, supplier contact link follow-ups (K808)
 
 Suite: 98 tests before, 103 after (`npx vitest run`). From the review of the K806 change.

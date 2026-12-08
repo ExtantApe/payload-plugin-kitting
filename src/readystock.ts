@@ -88,7 +88,7 @@ export async function refreshStockStates(payload: Payload, options: { req?: Req;
       if (status.state === from) continue
       changed.push({ recipe: r.id, from, to: status.state })
       const alert = status.state && status.state !== 'ok' ? 'pending' : null
-      await asInternal(req, {}, () =>
+      await asInternal(req, {}, (req) =>
         payload.update({
           collection: o.recipes as CollectionSlug,
           id: r.id,
@@ -124,7 +124,7 @@ export async function sendStockAlerts(payload: Payload): Promise<{ sent: number;
   const o = suppliesOf(payload)
   const report = { sent: 0, notSent: 0, failed: 0 }
   const pending = (await payload.find({ collection: o.recipes as CollectionSlug, where: { stockAlertStatus: { equals: 'pending' } }, ...list })).docs as Doc[]
-  const mark = (id: ID, data: Doc, req: Req = {}) => asInternal(req, {}, () => payload.update({ collection: o.recipes as CollectionSlug, id, data: data as never, ...sys, req }))
+  const mark = (id: ID, data: Doc, req: Req = {}) => asInternal(req, {}, (req) => payload.update({ collection: o.recipes as CollectionSlug, id, data: data as never, ...sys, req }))
   for (const r of pending) {
     let claimed: Doc | null = null
     try {
