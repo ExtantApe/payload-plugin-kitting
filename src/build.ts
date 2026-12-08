@@ -96,7 +96,7 @@ export async function buildUnits(payload: Payload, recipe: RecipeRef, externalId
     const builtAt = new Date().toISOString()
     const units: BuiltUnit[] = []
     for (const [i, externalId] of ids.entries()) {
-      const doc = (await asInternal(req, { by }, () =>
+      const doc = (await asInternal(req, { by }, (req) =>
         payload.create({
           collection: o.units as CollectionSlug,
           data: {
@@ -160,7 +160,7 @@ export async function voidUnit(
     if (args.returnToStock)
       for (const use of toBuiltUnit(o, unit).lotsUsed) {
         if (use.quantity <= 0) continue
-        await asInternal(req, { by }, () =>
+        await asInternal(req, { by }, (req) =>
           payload.create({
             collection: o.movements as CollectionSlug,
             data: { item: use.item, kind: 'adjusted', quantity: use.quantity, lot: use.lot, reference: unit.externalId, reason: `Returned from ${unit.externalId} (${args.reason})` } as never,
@@ -169,7 +169,7 @@ export async function voidUnit(
           }),
         )
       }
-    const doc = (await asInternal(req, { by }, () =>
+    const doc = (await asInternal(req, { by }, (req) =>
       payload.update({
         collection: o.units as CollectionSlug,
         id: unit.id,

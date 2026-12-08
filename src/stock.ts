@@ -1,6 +1,7 @@
 import { APIError, type CollectionSlug, type Payload, type PayloadRequest, type Where } from 'payload'
 
 import { refreshStockStates, sendStockAlerts } from './readystock.js'
+import { childReq } from './request.js'
 import { conversionFactor, normalizeUnit, unitsFor } from './units.js'
 import type { AlertItem, AlertStatus, ApplyRecipeContext, ApplyRecipeResult, ID, NegativeStock, RecipeRef, ResolvedSupplies, Shortage } from './types.js'
 
@@ -76,16 +77,12 @@ export async function transaction<T>(payload: Payload, req: Req | undefined, fn:
   }
 }
 
-/** Mark a write as the plugin's own for the length of `fn`, then put the context back. */
-export async function asInternal<T>(req: Req, value: Internal, fn: () => Promise<T>): Promise<T> {
-  req.context ??= {}
-  const before = req.context[INTERNAL]
-  req.context[INTERNAL] = value
-  try {
-    return await fn()
-  } finally {
-    req.context[INTERNAL] = before
-  }
+/**
+ * Run `fn` with a request of its own that marks its writes as the plugin's. The caller's request, and any sibling
+ * document running in parallel on it, never sees the mark.
+ */
+export async function asInternal<T, R extends Req>(req: R, value: Internal, fn: (req: R) => Promise<T>): Promise<T> {
+  return fn(childReq(req, { [INTERNAL]: value }))
 }
 
 // Reads inside a transaction run one query at a time (Mongo refuses parallel work on one session).
@@ -194,7 +191,7 @@ async function createLot(payload: Payload, o: ResolvedSupplies, req: Req, item: 
   const now = new Date()
   const shelf = num(item.shelfLifeDays)
   const expiry = expiresOn ? String(expiresOn) : shelf !== null ? dateOnly(new Date(now.getTime() + shelf * DAY)) : null
-  return (await asInternal(req, {}, () =>
+  return (await asInternal(req, {}, (req) =>
     payload.create({
       collection: o.lots as CollectionSlug,
       data: {
@@ -350,7 +347,7 @@ export async function useNeeds(
     lotsUsed.set(String(need.item.id), parts)
     for (const part of parts) {
       const allowance = total > 0 ? round((need.allowance * part.quantity) / total) : 0
-      const doc = (await asInternal(req, { by: args.by, negativeStock: args.policy, recipe: args.recipe, count: args.count, allowance }, () =>
+      const doc = (await asInternal(req, { by: args.by, negativeStock: args.policy, recipe: args.recipe, count: args.count, allowance }, (req) =>
         payload.create({
           collection: o.movements as CollectionSlug,
           data: { item: need.item.id, kind: 'used', quantity: part.quantity, unit: unitOf(need.item), lot: part.lot, reference: args.reference, reason: args.reason } as never,
@@ -463,13 +460,13 @@ export async function applyMovementToItem(req: PayloadRequest, doc: Doc) {
   const internal = req.context?.[INTERNAL] as Internal | undefined
   if (idOf(doc.lot) !== null) {
     const lot = (await payload.findByID({ collection: o.lots as CollectionSlug, id: idOf(doc.lot)!, ...sys, joins: false, req })) as Doc
-    await asInternal(req, { ...internal }, () =>
+    await asInternal(req, { ...internal }, (req) =>
       payload.update({ collection: o.lots as CollectionSlug, id: lot.id, data: { onHand: round((num(lot.onHand) ?? 0) + doc.change) } as never, ...sys, req }),
     )
   }
   if (internal?.opening) return
   const item = (await payload.findByID({ collection: o.items as CollectionSlug, id: idOf(doc.item)!, ...sys, joins: false, req })) as Doc
-  await asInternal(req, { ...internal }, () =>
+  await asInternal(req, { ...internal }, (req) =>
     payload.update({
       collection: o.items as CollectionSlug,
       id: item.id,
@@ -495,7 +492,7 @@ export async function writeOffExpired(payload: Payload, options: { now?: Date } 
         const fresh = (await payload.findByID({ collection: o.lots as CollectionSlug, id: lot.id, ...sys, joins: false, disableErrors: true, req })) as Doc | null
         const left = num(fresh?.onHand) ?? 0
         if (!fresh || left <= 0) return
-        await asInternal(req, { negativeStock: 'warn' }, () =>
+        await asInternal(req, { negativeStock: 'warn' }, (req) =>
           payload.create({
             collection: o.movements as CollectionSlug,
             data: { item: idOf(fresh.item), kind: 'written-off', writeOffReason: 'expired', quantity: left, lot: fresh.id, reason: `Expired (use by ${String(fresh.expiresOn).slice(0, 10)})` } as never,
@@ -625,7 +622,7 @@ export async function sendPendingAlerts(payload: Payload, options: { req?: Req; 
   const report = { sent: 0, notSent: 0, failed: 0 }
   const where: Where = options.ids ? { and: [{ alertStatus: { equals: 'pending' } }, { id: { in: options.ids } }] } : { alertStatus: { equals: 'pending' } }
   const pending = (await payload.find({ collection: o.items as CollectionSlug, where, ...list, req: options.req })).docs as Doc[]
-  const mark = (id: ID, data: Doc, req: Req = {}) => asInternal(req, {}, () => payload.update({ collection: o.items as CollectionSlug, id, data: data as never, ...sys, req }))
+  const mark = (id: ID, data: Doc, req: Req = {}) => asInternal(req, {}, (req) => payload.update({ collection: o.items as CollectionSlug, id, data: data as never, ...sys, req }))
   for (const item of pending) {
     let claimed: Doc | null
     if (options.req) claimed = item
@@ -796,7 +793,7 @@ export async function stockCount(payload: Payload, lines: CountLine[], options: 
         if (left > 0) parts.push({ lot: null, quantity: -left })
       } else parts.push({ lot: null, quantity: diff })
       for (const part of parts)
-        await asInternal(req, { by, negativeStock: 'warn' }, () =>
+        await asInternal(req, { by, negativeStock: 'warn' }, (req) =>
           payload.create({ collection: o.movements as CollectionSlug, data: { item: item.id, kind: 'adjusted', quantity: part.quantity, unit: unitOf(item), lot: part.lot, reason } as never, ...sys, req }),
         )
       changed.push({ item: item.id, name: nameOf(item), unit: unitOf(item), before, after: counted, change: diff })

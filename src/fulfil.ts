@@ -19,7 +19,7 @@ async function readyUnits(payload: Payload, o: ResolvedSupplies, req: Req, recip
 }
 
 const setUnit = (payload: Payload, o: ResolvedSupplies, req: Req, id: ID, data: Doc) =>
-  asInternal(req, {}, () => payload.update({ collection: o.units as CollectionSlug, id, data: data as never, ...sys, req })) as Promise<Doc>
+  asInternal(req, {}, (req) => payload.update({ collection: o.units as CollectionSlug, id, data: data as never, ...sys, req })) as Promise<Doc>
 
 /**
  * Give an order `count` units of a recipe, in one transaction: ready units first (oldest built first),
@@ -46,10 +46,10 @@ export async function assignUnits(payload: Payload, recipe: RecipeRef, count: nu
     if (short > 0 && context.queue !== false) {
       if (held.request) {
         const total = (num(held.request.count) ?? 0) + short
-        await asInternal(req, {}, () => payload.update({ collection: o.requests as CollectionSlug, id: held.request!.id, data: { count: total } as never, ...sys, req }))
+        await asInternal(req, {}, (req) => payload.update({ collection: o.requests as CollectionSlug, id: held.request!.id, data: { count: total } as never, ...sys, req }))
         request = { id: held.request.id, count: total }
       } else {
-        const doc = (await asInternal(req, {}, () =>
+        const doc = (await asInternal(req, {}, (req) =>
           payload.create({
             collection: o.requests as CollectionSlug,
             data: { reference, recipe: r.id, count: short, filled: 0, status: 'open', units: [], ...(o.scopeField ? { [o.scopeField]: scope } : {}) } as never,
@@ -118,7 +118,7 @@ export async function swapUnit(
     if (held.request && held.queued > 0) {
       const taken = toBuiltUnit(o, await setUnit(payload, o, req, unit.id, { status: 'assigned', assignedTo: reference, assignedAt: now }))
       const filled = (num(held.request.filled) ?? 0) + 1
-      await asInternal(req, {}, () =>
+      await asInternal(req, {}, (req) =>
         payload.update({
           collection: o.requests as CollectionSlug,
           id: held.request!.id,
@@ -173,7 +173,7 @@ export async function release(
     const released: BuiltUnit[] = []
     for (const u of units) released.push(toBuiltUnit(o, await setUnit(payload, o, req, u.id, { status: 'ready', assignedTo: null, assignedAt: null })))
     const requests = (await payload.find({ collection: o.requests as CollectionSlug, where: { and: [...base, { reference: { equals: reference } }, { status: { equals: 'open' } }] }, ...list, req })).docs as Doc[]
-    for (const q of requests) await asInternal(req, {}, () => payload.update({ collection: o.requests as CollectionSlug, id: q.id, data: { status: 'cancelled' } as never, ...sys, req }))
+    for (const q of requests) await asInternal(req, {}, (req) => payload.update({ collection: o.requests as CollectionSlug, id: q.id, data: { status: 'cancelled' } as never, ...sys, req }))
     await refreshStockStates(payload, { req, scope })
     return { released, cancelledRequests: requests.map((q) => q.id as ID) }
   })
@@ -218,7 +218,7 @@ export async function assignBuilt(
     given.push({ unit, released: null, fromRequest: held.request.id as ID })
   }
   if (held.request && fromRequest.length)
-    await asInternal(req, {}, () =>
+    await asInternal(req, {}, (req) =>
       payload.update({
         collection: o.requests as CollectionSlug,
         id: held.request!.id,
@@ -262,7 +262,7 @@ export async function fillRequests(payload: Payload, req: Req, recipe: Doc, unit
       out.push({ unit, request: request.id, reference: String(request.reference) })
     }
     if (!given.length) break
-    await asInternal(req, {}, () =>
+    await asInternal(req, {}, (req) =>
       payload.update({
         collection: o.requests as CollectionSlug,
         id: request.id,

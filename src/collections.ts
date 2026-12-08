@@ -7,7 +7,11 @@ import { STOCK_METHODS } from './stocklevel.js'
 import { normalizeUnit } from './units.js'
 import { websiteHref } from './links.js'
 
-const OPENING_LOT = 'kittingOpeningLot'
+/**
+ * The opening lot travels from beforeChange to afterChange on the item's own data, under a symbol: a spread copy keeps
+ * it, nothing stores it, and a sibling create running on the same request can't see or replace it.
+ */
+const OPENING_LOT = Symbol('kittingOpeningLot')
 
 type Doc = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -62,7 +66,7 @@ export function itemsCollection(o: ResolvedSupplies): CollectionConfig {
       for (const f of ALERT_FIELDS) data[f] = originalDoc?.[f] ?? null
       Object.assign(data, alertFields(originalDoc ?? {}, data.onHand, effectiveLevel))
     }
-    if (operation === 'create') req.context = { ...req.context, [OPENING_LOT]: { lotNumber: data.openingLotNumber ?? null, expiresOn: data.openingExpiresOn ?? null } }
+    if (operation === 'create') (data as Record<symbol, unknown>)[OPENING_LOT] = { lotNumber: data.openingLotNumber ?? null, expiresOn: data.openingExpiresOn ?? null }
     delete data.openingStock
     delete data.openingLotNumber
     delete data.openingExpiresOn
@@ -76,11 +80,11 @@ export function itemsCollection(o: ResolvedSupplies): CollectionConfig {
     return data
   }
   /** Opening stock is the first line of the item's history, so on hand always equals the sum of its movements. */
-  const afterChange: CollectionAfterChangeHook = async ({ doc, operation, req }) => {
+  const afterChange: CollectionAfterChangeHook = async ({ data, doc, operation, req }) => {
     if (operation !== 'create' || !(doc.onHand > 0)) return doc
     const by = req.user && req.user.collection === o.userSlug ? req.user.id : null
-    const opening = (req.context?.[OPENING_LOT] ?? {}) as Doc
-    await asInternal(req, { opening: true, by }, () =>
+    const opening = ((data as Record<symbol, unknown> | undefined)?.[OPENING_LOT] ?? {}) as Doc
+    await asInternal(req, { opening: true, by }, (req) =>
       req.payload.create({
         collection: o.movements as CollectionSlug,
         data: { item: doc.id, kind: 'adjusted', quantity: doc.onHand, reason: 'Opening stock', lotNumber: opening.lotNumber, expiresOn: opening.expiresOn } as never,
