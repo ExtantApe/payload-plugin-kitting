@@ -269,7 +269,7 @@ Movements can't be edited or deleted whatever `access` says. A trusted cleanup s
 
 Kitting's own nested writes each run on a request of their own: a copy of yours with the same user, locale and transaction, and its own `context`. Your `req.context` is never changed, and documents saved in parallel on one request, as in a bulk update, can't see or undo each other's internal writes.
 
-If your `beforeChange` hook rebuilds a supply's `data` and drops Kitting's symbol, the opening stock movement loses its lot number and expiry date. Change `data` in place, or build the new object with a spread (`{ ...data, ... }`), which keeps the symbol.
+If a `beforeChange` hook of yours runs after Kitting's and builds a new `data` object, Kitting's hidden marker on `data` can be lost, and the opening stock then goes into a lot with no lot number or expiry date. `Object.fromEntries`, a JSON round trip, `structuredClone` and picking fields into a new object all drop it. Change `data` in place, or build the new object with a spread (`{ ...data, ... }`), which keeps it.
 
 ## Limits
 
