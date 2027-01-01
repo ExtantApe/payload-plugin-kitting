@@ -2,7 +2,7 @@ import type { Payload } from 'payload'
 import React from 'react'
 
 import { AcceptShrinkage } from '../client/AcceptShrinkage.js'
-import { idOf, num, siteShrinkage, suggestShrinkagePercent, suppliesOf } from '../stock.js'
+import { idOf, mayManage, num, siteShrinkage, suggestShrinkagePercent, suppliesOf } from '../stock.js'
 
 type Doc = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -21,7 +21,8 @@ export async function ShrinkageSuggestion(props: { id?: string | number; payload
   if (!site.shrinkage.enabled) return <p style={box}>Shrinkage allowances are off for this site (Kitting settings).</p>
   const s = await suggestShrinkagePercent(payload, id)
   const current = num(item.shrinkagePercent) ?? site.shrinkage.defaultPercent
-  const canChange = props.user ? Boolean(await o.manage({ req: { user: props.user, payload } } as never)) : false
+  // The button only shows; the change itself goes through Payload's own access on the supply.
+  const canChange = props.user ? await mayManage({ user: props.user, payload } as never, o, id).catch(() => false) : false
   return (
     <div style={box} aria-labelledby={`shrinkage-${String(id)}`}>
       <p id={`shrinkage-${String(id)}`} style={{ margin: 0, fontWeight: 600 }}>

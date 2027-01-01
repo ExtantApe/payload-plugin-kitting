@@ -975,6 +975,36 @@ describe('accepting a suggested number to keep', () => {
   })
 })
 
+describe('the endpoints read manage strictly (security review 2027-01-01)', () => {
+  it('refuses build, baseline, count and void unless manage answers exactly true or a well-formed query', async () => {
+    const a = await setup(siteA, { swab: 20, tube: 20 })
+    const [unit] = (await buildUnits(payload, { id: a.recipe.id }, [`ST-${Math.random().toString(36).slice(2, 8)}`], { scope: siteA.id })).units
+    const call = (path: string, body: Doc) =>
+      payload.config.endpoints.find((e) => e.path === path)!.handler({ payload, user: { ...staffA, collection: 'users' }, json: async () => body } as never) as Promise<Response>
+    const calls: [string, Doc][] = [
+      ['/kitting/build', { recipe: a.recipe.id, externalIds: [`SX-${Math.random().toString(36).slice(2, 8)}`] }],
+      ['/kitting/baseline', { recipe: a.recipe.id, value: 3 }],
+      ['/kitting/count', { counts: [{ item: a.swab.id, counted: 0 }] }],
+      ['/kitting/void', { unit: unit!.id, reason: 'dud' }],
+    ]
+    const o = payload.config.custom!.kitting as { manage: unknown }
+    const manage = o.manage
+    const swab0 = (await get('supply-items', a.swab.id)).onHand
+    try {
+      for (const answer of [() => 1, () => 'yes', () => ({}), () => ({ tenant: false }), () => ({ and: [] }), () => { throw new Error('made-up failure') }]) {
+        o.manage = answer
+        for (const [path, body] of calls) expect((await call(path, body)).status, `${path} ${String(answer)}`).toBe(403)
+      }
+    } finally {
+      o.manage = manage
+    }
+    expect((await get('assembled-units', unit!.id)).status).toBe('ready')
+    expect((await get('supply-recipes', a.recipe.id)).readyStock?.baseline ?? null).toBeNull()
+    expect((await get('supply-items', a.swab.id)).onHand).toBe(swab0)
+    expect((await payload.count({ collection: 'assembled-units' as never, where: { recipe: { equals: a.recipe.id } } })).totalDocs).toBe(1)
+  })
+})
+
 describe('stock count and getting started', () => {
   const run = () => Math.random().toString(36).slice(2, 7).toUpperCase()
 

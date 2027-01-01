@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { sitesAllowed } from '../src/access.js'
+import { mayActOn, sitesAllowed } from '../src/access.js'
 import { allocate, describeUse, isExpired, shrinkagePercent } from '../src/stock.js'
 import { conversionFactor, normalizeUnit, unitsFor } from '../src/units.js'
 
@@ -113,5 +113,54 @@ describe('sitesAllowed edge cases', () => {
   it('shows nothing for an empty list, an empty query or a malformed list, instead of throwing', () => {
     for (const w of [{}, { and: [] }, { or: [] }, { and: 'x' }, { or: [{}] }]) expect(sitesAllowed(w, 'tenant'), JSON.stringify(w)).toBeNull()
     expect([...sitesAllowed({ or: [{ tenant: { equals: 'a' } }, { tenant: { in: ['b'] } }] }, 'tenant')!].sort()).toEqual(['a', 'b'])
+  })
+})
+
+describe('acting on one document: Kitting’s manage and the collection’s own access (security review 2027-01-01)', () => {
+  /** A made-up Payload with one collection whose `update` and `read` access are given, remembering each count. */
+  const fake = (own: { update?: unknown; read?: unknown }, matches = true) => {
+    const counts: unknown[] = []
+    const payload = {
+      collections: { 'assembled-units': { config: { access: own } } },
+      count: async (args: { where: unknown }) => (counts.push(args.where), { totalDocs: matches ? 1 : 0 }),
+    }
+    return { req: { user: { id: 'u1', collection: 'users' }, payload } as never, counts }
+  }
+  const SITE = { tenant: { in: ['site-a'] } }
+  const NOT_TRUE = [() => 1, () => 'yes', () => ({}), () => ({ tenant: false }), () => ({ and: [] }), () => undefined, () => { throw new Error('made-up failure') }, async () => { throw new Error('made-up failure') }]
+
+  it('allows with two exact trues and looks nothing up, as a single-site host did before', async () => {
+    const { req, counts } = fake({ update: () => true })
+    expect(await mayActOn(req, () => true, 'assembled-units', 'x1', 'update')).toBe(true)
+    expect(counts).toEqual([])
+  })
+
+  it('refuses when either answer is anything but true or a well-formed query, and looks nothing up', async () => {
+    for (const answer of NOT_TRUE) {
+      const a = fake({ update: () => true })
+      expect(await mayActOn(a.req, answer, 'assembled-units', 'x1', 'update'), `manage ${String(answer)}`).toBe(false)
+      const b = fake({ update: answer })
+      expect(await mayActOn(b.req, () => true, 'assembled-units', 'x1', 'update'), `collection ${String(answer)}`).toBe(false)
+      expect([...a.counts, ...b.counts]).toEqual([])
+    }
+  })
+
+  it('applies the collection’s query (a tenant plugin’s) to the document, with Kitting’s own query too', async () => {
+    const mine = fake({ update: () => SITE })
+    expect(await mayActOn(mine.req, () => true, 'assembled-units', 'x1', 'update')).toBe(true)
+    expect(mine.counts).toEqual([{ and: [{ id: { equals: 'x1' } }, SITE] }])
+    const theirs = fake({ update: () => SITE }, false)
+    expect(await mayActOn(theirs.req, () => true, 'assembled-units', 'x2', 'update')).toBe(false)
+    const both = fake({ update: () => SITE })
+    await mayActOn(both.req, () => ({ role: { equals: 'staff' } }), 'assembled-units', 'x1', 'update')
+    expect(both.counts).toEqual([{ and: [{ id: { equals: 'x1' } }, { role: { equals: 'staff' } }, SITE] }])
+  })
+
+  it('asks the access named by the action, and refuses a collection or access function it can’t find', async () => {
+    const { req } = fake({ update: () => false, read: () => true })
+    expect(await mayActOn(req, () => true, 'assembled-units', 'x1', 'read')).toBe(true)
+    expect(await mayActOn(req, () => true, 'assembled-units', 'x1', 'update')).toBe(false)
+    expect(await mayActOn(fake({}).req, () => true, 'assembled-units', 'x1', 'update')).toBe(false)
+    expect(await mayActOn(fake({ update: () => true }).req, () => true, 'not-a-collection', 'x1', 'update')).toBe(false)
   })
 })
