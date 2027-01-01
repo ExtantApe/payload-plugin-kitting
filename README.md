@@ -50,7 +50,7 @@ Ordering from suppliers is its own plugin, Restock, which drafts purchase orders
 - **Lots** (`supply-lots`): for items with lots tracked, one per delivery, with its number, use-by date and what's left. Made when stock is received.
 - **Stock movements** (`supply-movements`): the stock log. Received, used, written off (spoiled, damaged, defective, expired, lost) or adjusted (+ or −), with who, why, a reference and the lot. A movement can't be edited or deleted, even through the Local API: you fix a mistake with an adjustment. On hand is only ever changed by a movement, so it always equals the sum of the item's log, opening stock included.
 - **Recipes** (`supply-recipes`): what goes into one of something, as supplies × quantity in any unit that converts. A line can use another recipe: a house syrup that makes 1 litre, used 20 ml per drink, takes a fiftieth of the syrup's sugar and water each time. A recipe can't use itself, however deep. Your code calls `applyRecipe` when it makes something, and the plugin writes one `used` movement per supply and lot, in one transaction.
-- **The builder** at `/admin/supplies/build`: choose a recipe, then scan or type each unit's ID (a barcode scanner that types and presses Enter works). Building takes the supplies off stock and makes one **built unit** (`assembled-units`) per ID, each recording which lots went into it. It refuses an ID scanned twice, one already built on that site, a batch bigger than the recipe's "most to build at once", and not having enough. Units can't be made, changed or deleted by hand, only their notes. `voidUnit` takes one out of use: a dud keeps stock as it is, and "built by mistake" with `returnToStock` puts its supplies back into the lots they came from. The same is at `POST /api/kitting/build` and `/api/kitting/void` for people who may manage that recipe or unit.
+- **The builder** at `/admin/supplies/build`: choose a recipe, then scan or type each unit's ID (a barcode scanner that types and presses Enter works). Building takes the supplies off stock and makes one **built unit** (`assembled-units`) per ID, each recording which lots went into it. It refuses an ID scanned twice, one already built on that site, a batch bigger than the recipe's "most to build at once", and not having enough. Units can't be made, changed or deleted by hand, only their notes. `voidUnit` takes one out of use: a dud keeps stock as it is, and "built by mistake" with `returnToStock` puts its supplies back into the lots they came from. The same is at `POST /api/kitting/build` and `/api/kitting/void` for people who may manage that recipe or unit (see **Who may use the endpoints** below).
 - **Going below zero** is refused by default. Nothing is written, and the error names every supply that's short and by how much. Set `negativeStock: 'warn'` to let it through and get the shortages back instead.
 - **Low-stock email**: when a supply drops below its level, one email goes to the addresses you set. No more about that supply until it's back at or above the level. If your site has email off, the alert is recorded as not sent, and it isn't sent later.
 - **Overview** at `/admin/supplies`: what's below level, grouped by supplier with their contact details and a suggested reorder (the reorder quantity, or enough to get back to the level if that's more), then every supply.
@@ -145,6 +145,8 @@ Turn it on with `ecommerce: { enabled: true }`, and put Kitting after `ecommerce
 - **Products:** products and variants get a "Built from recipe" field. Their "Ready to send" follows the recipe's ready units, and so does `inventory` when your shop counts inventory.
 - **New orders:** each kitted line gets ready units, oldest first, or a queued build. Saving the order again doesn't take more.
 - **Cancelled or refunded orders:** their units go back to ready, and their waiting builds are cancelled.
+
+Kitting's default `access` lets anyone signed in to the admin's user collection manage supplies. If your shop's customers sign in to that same collection, as they do in the ecommerce plugin's usual setup, pass `access.manage` and `access.read` so only staff get in.
 
 It's off by default. If your own code assigns units for some orders, use `skipOrder: (order) => …` to leave those alone. The reference on units is `Order <id>` unless you pass `reference`. Tested against the real plugin (3.92.1, inventory on, no payments).
 
@@ -247,8 +249,8 @@ With `scopeField`, a recipe key needs its site: `{ key, scope }`. `{ id }` works
 | `shipping.currency` | `USD` | For showing costs |
 | `boxes.source` | none | Your own box list for box suggestions, instead of Kitting's box collection |
 | `ecommerce` | off | `{ enabled, products, variants, orders, reference, skipOrder }`, with Payload's ecommerce plugin |
-| `access.manage` | signed-in admin users | Add and edit supplies, suppliers and recipes, and record movements. May return a query. Only `true` or a well-formed query counts: see below |
-| `access.read` | same as `manage` | See them. The same rule |
+| `access.manage` | anyone signed in to the admin's user collection (`admin.user`, usually `users`), whatever their role | Add and edit supplies, suppliers and recipes, and record movements. May return a query. Only `true` or a well-formed query counts: see below |
+| `access.read` | your `access.manage`, or the same default | See them. The same rule |
 | `scopeField` | none | The field that separates sites, such as `tenant`. Your tenant plugin adds it: list every Kitting collection in it, and put Kitting before it in `plugins`. If any Kitting collection lacks it, startup stops and names them |
 | `negativeStock` | `'refuse'` | Or `'warn'`. `applyRecipe` can override it per call |
 | `shrinkage.enabled` | `true` | The starting value; each site can switch it in Kitting settings |
@@ -265,6 +267,8 @@ With `scopeField`, a recipe key needs its site: `{ key, scope }`. `{ id }` works
 
 **Only `true` or a query.** The admin pages (overview, count, build, getting started) let a person in only when `read` or `manage` answers exactly `true`, or a well-formed query, which their reads then apply. Anything else is a no: `1`, `'yes'`, an empty or malformed query (`{ tenant: false }`, which Payload would skip and so match everything), or an error thrown. Restock's arrivals on Today show every site's for exactly `true`, and only the allowed sites' for a query that names nothing but sites (the scope field with `equals` or `in`). Kitting can't apply any other query to Restock's orders, so for one like `{ owner: { equals: … } }` the line stays empty and those staff confirm deliveries in Restock instead.
 
+**Who may use the endpoints.** `POST /api/kitting/build`, `/baseline`, `/count` and `/void` read `manage` by the same strict rule. Each also asks the collection's own access for the document it acts on, as Payload would for that person: `read` on the recipe for a build, `update` on the recipe for the number to keep, on each supply for a count, and on the unit for a void. That access includes anything wrapped around it, such as the multi-tenant plugin's site query. Both answers must be exactly `true` or a well-formed query that matches the document. Recording a movement or a lot asks the same of its supply. When both answer `true`, as on a single site with the default access, nothing more is looked up.
+
 Movements can't be edited or deleted whatever `access` says. A trusted cleanup script, such as one that removes a whole site, can delete them by passing `context: { kittingAllowDelete: true }`. The same flag lets it delete a supply that has history.
 
 Kitting's own nested writes each run on a request of their own: a copy of yours with the same user, locale and transaction, and its own `context`. Your `req.context` is never changed, and documents saved in parallel on one request, as in a bulk update, can't see or undo each other's internal writes.
@@ -280,7 +284,7 @@ If a `beforeChange` hook of yours runs after Kitting's and builds a new `data` o
 - With an allowance on, everyday losses are covered by it: write off only the unusual (a dropped bag, a failed batch), or it's counted twice until the next count corrects it.
 - A phone number links by its shape alone. A date or a range typed in the phone field, such as `2026-11-26`, has a phone's shape and becomes a dial link. Opening it only offers to call that number; keep notes in the notes field.
 - The website check refuses anything but http and https twice: once by the parsed scheme, once by the start of the finished address. The tests can't tell the two apart, so removing either one alone leaves them passing.
-- Kitting settings are one per site. Creating them for a site is checked against `access.manage`; keeping each site's records to its own site is your tenant plugin's job, as for supplies.
+- Kitting settings are one per site. Creating them for a site is checked against `access.manage`; keeping each site's records to its own site is your tenant plugin's job, as for supplies. Kitting's endpoints and its movement and lot checks also ask each collection's own access (so your tenant plugin's) before they write.
 
 ## Development
 

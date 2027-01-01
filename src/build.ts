@@ -1,5 +1,6 @@
 import type { CollectionSlug, Payload, PayloadRequest, Where } from 'payload'
 
+import { mayActOn } from './access.js'
 import { asInternal, findRecipe, idOf, KittingError, num, planRecipe, round, sameID, sendPendingAlerts, suppliesOf, transaction, useNeeds } from './stock.js'
 import { assignBuilt, fillRequests } from './fulfil.js'
 import { refreshStockStates } from './readystock.js'
@@ -185,13 +186,12 @@ export async function voidUnit(
   return result
 }
 
-/** Does `manage` allow this person to change this document? A query result must match it. */
-export async function mayManageDoc(req: PayloadRequest, o: ResolvedSupplies, collection: string, id: ID): Promise<boolean> {
-  const access = await o.manage({ req } as never)
-  if (access === true) return true
-  if (!access) return false
-  const found = await req.payload.count({ collection: collection as CollectionSlug, where: { and: [{ id: { equals: id } }, access as Where] }, overrideAccess: true, req })
-  return found.totalDocs > 0
+/**
+ * May this person use (`read`, for building from a recipe) or change (`update`) this document? Kitting's `manage` and
+ * the collection's own access must both allow it, read strictly; see `mayActOn`.
+ */
+export async function mayManageDoc(req: PayloadRequest, o: ResolvedSupplies, collection: string, id: ID, action: 'read' | 'update' = 'update'): Promise<boolean> {
+  return mayActOn(req, () => o.manage({ req } as never), collection, id, action)
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { Where } from 'payload'
+import type { CollectionSlug, PayloadRequest, Where } from 'payload'
 import { validOperatorSet } from 'payload/shared'
 
 const plain = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0
@@ -34,6 +34,35 @@ export async function trueOrWhere(check: () => unknown): Promise<true | Where | 
 
 /** For an admin view whose reads all apply the person's access: `true` or a query lets them in, anything else doesn't. */
 export const mayUse = async (check: () => unknown): Promise<boolean> => (await trueOrWhere(check)) !== false
+
+/**
+ * May this person act on this one document? Two answers must both allow it, each read strictly (`trueOrWhere`):
+ * Kitting's own `manage`, and the collection's own access for `action` as Payload enforces it, with whatever the
+ * host wrapped around it (a tenant plugin's site query, an override). Every query must match the document.
+ * Kitting's endpoints and hooks write with `overrideAccess: true` after this, so this is the only access check those
+ * writes get. When both answer exactly `true`, nothing is looked up, as before. A collection Payload doesn't know,
+ * or one without that access function, is a no.
+ */
+export async function mayActOn(
+  req: PayloadRequest,
+  manage: () => unknown,
+  collection: string,
+  id: string | number,
+  action: 'read' | 'update',
+): Promise<boolean> {
+  const config = req.payload?.collections?.[collection as CollectionSlug]?.config
+  const own = config?.access?.[action]
+  if (typeof own !== 'function') return false
+  const answers = [await trueOrWhere(manage), await trueOrWhere(() => own({ id, collectionConfig: config, req } as never))]
+  const wheres: Where[] = []
+  for (const answer of answers) {
+    if (answer === false) return false
+    if (answer !== true) wheres.push(answer)
+  }
+  if (!wheres.length) return true
+  const found = await req.payload.count({ collection: collection as CollectionSlug, where: { and: [{ id: { equals: id } }, ...wheres] }, overrideAccess: true, req })
+  return found.totalDocs > 0
+}
 
 const siteID = (v: unknown): v is string | number => (typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v))
 

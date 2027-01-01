@@ -2,6 +2,15 @@
 
 Each audit maps what the plugin promises (README, docs/decisions.md) to the tests that prove it, then lists the gaps added and the gaps skipped, with the reason.
 
+## 2027-01-01, the endpoints and the host's own access (security review)
+
+Suite not run in this pass; the owner runs it.
+
+- **Promise:** the endpoints (build, baseline, count, void) and the movement and lot checks act only on documents the person may use or change under both `access.manage` and the collection's own access, read strictly (README "Who may use the endpoints").
+- **Gap found:** the endpoints asked only Kitting's unwrapped `manage`, read loosely, then wrote with `overrideAccess: true`; no endpoint test ran with the tenant plugin, and none checked a truthy non-`true` answer. The multi-tenant audit's note under "Found (no bug)" below relied on the tenant field, which update-only writes never submit.
+- **Added:** `test/multi-tenant.test.ts`: over HTTP with the tenant plugin and the default access, site A's staff get 403 for build, baseline, count and void (with and without `returnToStock`) on site B, and B's rows are unchanged; own-site calls and B's staff still work; a user with every site still acts on any site. Movements on another site's supply are now refused by Kitting's check. `test/kitting.test.ts`: six non-`true`, non-query `manage` answers get 403 from all four endpoints and change nothing. `test/units.test.ts`: `mayActOn` with two exact trues looks nothing up; each loose answer from either side refuses; a collection query is applied with Kitting's; the action picks `read` or `update`; an unknown collection or missing access refuses.
+- **Skipped:** the shrinkage button's display (no view test renders it; the change itself goes through Payload's REST access), PostgreSQL.
+
 ## 2026-12-08, internal writes on their own request (K892)
 
 Suite: 103 tests before, 107 after (`npx vitest run`).

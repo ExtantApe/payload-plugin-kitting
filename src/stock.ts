@@ -1,5 +1,6 @@
 import { APIError, type CollectionSlug, type Payload, type PayloadRequest, type Where } from 'payload'
 
+import { mayActOn } from './access.js'
 import { refreshStockStates, sendStockAlerts } from './readystock.js'
 import { childReq } from './request.js'
 import { conversionFactor, normalizeUnit, unitsFor } from './units.js'
@@ -361,13 +362,12 @@ export async function useNeeds(
   return { movements, shortages, lots: lotsUsed }
 }
 
-/** Does `manage` let this person change the item? A query result must match the item. */
+/**
+ * May this person change the item? Kitting's `manage` and the supplies collection's own `update` access (with a
+ * tenant plugin's site query) must both allow it, read strictly; see `mayActOn`.
+ */
 export async function mayManage(req: PayloadRequest, o: ResolvedSupplies, itemID: ID): Promise<boolean> {
-  const access = await o.manage({ req } as never)
-  if (access === true) return true
-  if (!access) return false
-  const found = await req.payload.count({ collection: o.items as CollectionSlug, where: { and: [{ id: { equals: itemID } }, access as Where] }, overrideAccess: true, req })
-  return found.totalDocs > 0
+  return mayActOn(req, () => o.manage({ req } as never), o.items, itemID, 'update')
 }
 
 const KINDS = ['received', 'used', 'adjusted', 'written-off']

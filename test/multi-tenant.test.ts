@@ -168,12 +168,13 @@ describe('Kitting under the multi-tenant plugin', () => {
     }
     await expect(payload.findByID({ collection: 'supply-items' as never, id: b.swab.id, ...as(staffA) })).rejects.toThrow()
     await expect(payload.findByID({ collection: 'supply-recipes' as never, id: b.recipe.id, ...as(staffA) })).rejects.toThrow()
-    // Writes. With Kitting's default access (any signed-in user), Kitting's own "can manage this supply" check
-    // passes, so it's the tenant plugin that refuses: its tenant field rejects a site the user isn't in, after
-    // Kitting gives the movement its supply's site, and its access hides other sites' rows from updates.
+    // Writes. Kitting's default access (any signed-in user) allows them, but Kitting's "can manage this supply" check
+    // also asks the supplies collection's own access, which the tenant plugin limits to the user's sites, so the
+    // movement is refused before it's saved. The tenant field refuses a recipe on a site the user isn't in, and the
+    // tenant plugin's access hides other sites' rows from updates.
     await expect(create('supply-recipes', { tenant: siteB.id, name: 'Sneak', key: `sneak-${run().toLowerCase()}`, lines: [{ item: b.tube.id, quantity: 1 }] }, as(staffA))).rejects.toThrow(/invalid: tenant/)
-    await expect(create('supply-movements', { item: b.swab.id, kind: 'used', quantity: 1, tenant: siteA.id }, as(staffA))).rejects.toThrow(/Assigned Tenant/)
-    await expect(create('supply-movements', { item: b.swab.id, kind: 'used', quantity: 1 }, as(staffA))).rejects.toThrow(/Assigned Tenant/)
+    await expect(create('supply-movements', { item: b.swab.id, kind: 'used', quantity: 1, tenant: siteA.id }, as(staffA))).rejects.toThrow(/can’t record stock/)
+    await expect(create('supply-movements', { item: b.swab.id, kind: 'used', quantity: 1 }, as(staffA))).rejects.toThrow(/can’t record stock/)
     await expect(payload.update({ collection: 'supply-items' as never, id: b.swab.id, data: { name: 'Renamed' } as never, ...as(staffA) })).rejects.toThrow(/not allowed/)
     // A site A recipe naming site B's supply: Kitting's own check.
     await expect(create('supply-recipes', { tenant: siteA.id, name: 'Mixed', key: `mixed-${run().toLowerCase()}`, lines: [{ item: b.swab.id, quantity: 1 }] }, as(staffA))).rejects.toThrow(/belongs to another tenant/)
@@ -186,6 +187,43 @@ describe('Kitting under the multi-tenant plugin', () => {
     const [bUnit] = (await payload.find({ collection: 'assembled-units' as never, where: { recipe: { equals: b.recipe.id } }, depth: 0 })).docs as Doc[]
     await expect(swapUnit(payload, { reference: 'A order', take: { externalId: bUnit!.externalId }, scope: siteA.id })).rejects.toThrow(/hasn’t been built/)
     expect((await get('supply-items', b.swab.id)).onHand).toBe(19)
+  })
+
+  it('over HTTP, with Kitting’s default access: site A’s staff can’t build, void, count or set the number to keep on site B', async () => {
+    const a = await setup(siteA)
+    const b = await setup(siteB)
+    const [aUnit] = (await buildUnits(payload, { id: a.recipe.id }, [`HA-${run()}`], { scope: siteA.id })).units
+    const [bUnit, bUnit2] = (await buildUnits(payload, { id: b.recipe.id }, [`HB-${run()}`, `HB2-${run()}`], { scope: siteB.id })).units
+    const call = (path: string, user: Doc, body: Doc) =>
+      payload.config.endpoints.find((e) => e.path === path)!.handler({ payload, user: { ...user, collection: 'users' }, json: async () => body } as never) as Promise<Response>
+    const unitsOfB = () => count('assembled-units', { recipe: { equals: b.recipe.id } })
+    const [units0, swab0] = [await unitsOfB(), (await get('supply-items', b.swab.id)).onHand]
+
+    expect((await call('/kitting/void', staffA, { unit: bUnit!.id, reason: 'dud' })).status).toBe(403)
+    expect((await call('/kitting/void', staffA, { unit: bUnit2!.id, reason: 'mistake', returnToStock: true })).status).toBe(403)
+    expect((await call('/kitting/baseline', staffA, { recipe: b.recipe.id, value: 0 })).status).toBe(403)
+    expect((await call('/kitting/build', staffA, { recipe: b.recipe.id, externalIds: [`HX-${run()}`] })).status).toBe(403)
+    expect((await call('/kitting/count', staffA, { counts: [{ item: b.swab.id, counted: 0 }] })).status).toBe(403)
+
+    expect([(await get('assembled-units', bUnit!.id)).status, (await get('assembled-units', bUnit2!.id)).status]).toEqual(['ready', 'ready'])
+    expect((await get('supply-recipes', b.recipe.id)).readyStock?.baseline ?? null).toBeNull()
+    expect([await unitsOfB(), (await get('supply-items', b.swab.id)).onHand]).toEqual([units0, swab0])
+
+    // Their own site's rows still work, and so do site B's staff on site B.
+    expect((await call('/kitting/baseline', staffA, { recipe: a.recipe.id, value: 2 })).status).toBe(200)
+    expect((await call('/kitting/void', staffA, { unit: aUnit!.id, reason: 'dud' })).status).toBe(200)
+    expect((await call('/kitting/void', staffB, { unit: bUnit!.id, reason: 'dud' })).status).toBe(200)
+    expect([(await get('supply-recipes', a.recipe.id)).readyStock?.baseline, (await get('assembled-units', aUnit!.id)).status, (await get('assembled-units', bUnit!.id)).status]).toEqual([2, 'void', 'void'])
+  })
+
+  it('over HTTP, a user the tenant plugin lets into every site can still act on any site', async () => {
+    const b = await setup(siteB)
+    const admin = await create('users', { email: `all-sites-${run().toLowerCase()}@example.com`, password: 'a-long-test-password', role: 'admin', tenants: [] })
+    const [unit] = (await buildUnits(payload, { id: b.recipe.id }, [`AD-${run()}`], { scope: siteB.id })).units
+    const handler = payload.config.endpoints.find((e) => e.path === '/kitting/void')!.handler
+    const res = (await handler({ payload, user: { ...admin, collection: 'users' }, json: async () => ({ unit: unit!.id, reason: 'dud' }) } as never)) as Response
+    expect(res.status).toBe(200)
+    expect((await get('assembled-units', unit!.id)).status).toBe('void')
   })
 })
 
