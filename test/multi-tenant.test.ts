@@ -203,7 +203,15 @@ describe('Kitting under the multi-tenant plugin', () => {
     expect((await call('/kitting/void', staffA, { unit: bUnit2!.id, reason: 'mistake', returnToStock: true })).status).toBe(403)
     expect((await call('/kitting/baseline', staffA, { recipe: b.recipe.id, value: 0 })).status).toBe(403)
     expect((await call('/kitting/build', staffA, { recipe: b.recipe.id, externalIds: [`HX-${run()}`] })).status).toBe(403)
-    expect((await call('/kitting/count', staffA, { counts: [{ item: b.swab.id, counted: 0 }] })).status).toBe(403)
+    // A count says the same for another site's supply as for one that doesn't exist, and names neither.
+    const answer = async (item: unknown) => {
+      const res = await call('/kitting/count', staffA, { counts: [{ item, counted: 0 }] })
+      return [res.status, await res.json()]
+    }
+    const foreign = await answer(b.swab.id)
+    expect(foreign[0]).toBe(403)
+    expect(JSON.stringify(foreign[1])).not.toContain(String((await get('supply-items', b.swab.id)).name))
+    expect(await answer('0123456789abcdef01234567')).toEqual(foreign)
 
     expect([(await get('assembled-units', bUnit!.id)).status, (await get('assembled-units', bUnit2!.id)).status]).toEqual(['ready', 'ready'])
     expect((await get('supply-recipes', b.recipe.id)).readyStock?.baseline ?? null).toBeNull()

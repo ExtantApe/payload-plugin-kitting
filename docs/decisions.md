@@ -150,5 +150,5 @@ The first npm version comes only after the owner has tried Kitting by hand, and 
 ## 2027-01-01 (made while fixing; the owner can change them): the endpoints ask the host's access too
 
 - **Two answers, both strict.** Kitting's endpoints and its movement and lot checks need `access.manage` and the collection's own access for the document (`mayActOn` in `src/access.ts`), each exactly `true` or a well-formed query that matches the document. The collection's access is the one Payload enforces, so a tenant plugin's site query counts without Kitting knowing about tenants.
-- **Which access.** A build only uses its recipe, so it asks `read` on the recipe; the new units are also checked by the tenant field when they're saved. The number to keep, a count and a void change their document, so they ask `update`.
+- **Which access.** A build only uses its recipe, so it asks `read` on the recipe, and read access on recipes must not reach past a site; the new units are internal writes with no access check of their own. The number to keep, a count and a void change their document, so they ask `update`.
 - **Single sites stay as they were.** Two exact `true` answers look nothing up. The default `access` is unchanged; the README now says what it is.

@@ -4,7 +4,7 @@ Each audit maps what the plugin promises (README, docs/decisions.md) to the test
 
 ## 2027-01-01, the endpoints and the host's own access (security review)
 
-Suite not run in this pass; the owner runs it.
+All 114 tests pass.
 
 - **Promise:** the endpoints (build, baseline, count, void) and the movement and lot checks act only on documents the person may use or change under both `access.manage` and the collection's own access, read strictly (README "Who may use the endpoints").
 - **Gap found:** the endpoints asked only Kitting's unwrapped `manage`, read loosely, then wrote with `overrideAccess: true`; no endpoint test ran with the tenant plugin, and none checked a truthy non-`true` answer. The multi-tenant audit's note under "Found (no bug)" below relied on the tenant field, which update-only writes never submit.

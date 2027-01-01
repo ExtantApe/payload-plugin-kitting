@@ -771,8 +771,9 @@ export async function stockCount(payload: Payload, lines: CountLine[], options: 
     const changed: CountResult['changed'] = []
     for (const line of lines) {
       const item = await getItem(payload, o, req, line.item)
+      // One answer for a supply that's missing and one the person may not manage, with no name, so ids and names don't leak.
+      if (req.user && !(item && (await mayManage(req as PayloadRequest, o, item.id)))) throw new KittingError('forbidden', 'You can’t count that supply.')
       if (!item) throw new KittingError('itemNotFound', 'A counted supply doesn’t exist.')
-      if (req.user && !(await mayManage(req as PayloadRequest, o, item.id))) throw new KittingError('forbidden', `You can’t count ${nameOf(item)}.`)
       const before = num(item.onHand) ?? 0
       const counted = round(line.counted)
       const diff = round(counted - before)
